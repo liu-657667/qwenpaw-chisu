@@ -1,0 +1,20 @@
+PASS 1: approval pending (not failed), exact-head review, no passive HTTP
+PASS 2: stale bot review, failure distinct from approval, no duplicate unread
+PASS 3: rate limit retained state; account isolation; host reopen and mark-read
+PASS 4: real SDK app HTTP route; blank baseline, CI states, idempotent unread, 429 and user/account/workspace isolation, reopen
+
+Full host:
+INFO .venv/lib/python3.12/site-packages/qwenpaw/plugins/registry.py:444 | 2026-12-17 21:36:40 | Registered HTTP routes for plugin 'github-pr-inbox' at prefix '/api/github-pr-inbox'
+Live public GitHub: 3/5 PR metadata records; warnings=partial,unavailable
+
+Browser test menu (real QwenPaw HTTP):
+1440 PASS real SDK HTTP via a test menu and Chromium; no passive refresh, PR details, no overflow, artwork controls
+390 PASS real SDK HTTP via a test menu and Chromium; no passive refresh, PR details, no overflow, artwork controls
+
+Clean Vite build and actual QwenPaw Console:
+✓ built in 2m 11s
+PASS actual Console: menu, route, cache API, art/undo/clear and 390px layout. Host page faults: ['Failed to load resource: net::ERR_EMPTY_RESPONSE', 'Failed to load resource: net::ERR_EMPTY_RESPONSE', 'Failed to load resource: net::ERR_EMPTY_RESPONSE']
+
+0.2.1 bilingual UI (mock API through the packaged frontend; not a new full host run):
+1440 PASS: switch both ways, preserve selection, filter, username and ink; localized pending and failure; remember preference; no fetch on switch/reload
+390 PASS: switch both ways, preserve selection, filter, username and ink; localized pending and failure; remember preference; no fetch on switch/reload

@@ -1,0 +1,25 @@
+{
+  "id": "github-pr-inbox",
+  "name": "尺素 · GitHub PR 收件箱",
+  "version": "0.2.1",
+  "entry": {
+    "backend": "main.py",
+    "frontend": "web/index.js"
+  },
+  "sdk": {
+    "version": "1.2.0",
+    "capabilities": [
+      "tools",
+      "storage",
+      "apps"
+    ]
+  },
+  "author": "liu-657667",
+  "description": "Read-only public GitHub PR inbox with an ink-on-paper workspace.",
+  "min_version": "2.3.1",
+  "max_version": "2.4.0",
+  "qwenpaw_version": {
+    "min": "2.3.1",
+    "max": "2.4.0"
+  }
+}
