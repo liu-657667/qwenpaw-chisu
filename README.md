@@ -4,6 +4,10 @@
 
 [AgentScope 插件广场 · v0.2.1](https://platform.agentscope.io/plugins/github-pr-inbox) · Apache-2.0
 
+![尺素在 QwenPaw 2.3.1 Console 中读取公开 PR 的实测截图](docs/qwenpaw-chisu-021-console-en.webp)
+
+*QwenPaw 2.3.1 Console 实测，截图为公开 PR 的当时状态。*
+
 ## 安装
 
 需要支持 Public Plugin SDK 1.2 的 QwenPaw。已在 QwenPaw 2.3.1 正式版 Console、Linux / Python 3.12 验证。可从插件广场安装，或克隆本仓库后从源码安装：
