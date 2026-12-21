@@ -1,3 +1,7 @@
+> **0.2.2 候选版 / Preview**：每条 PR 拆分显示 CI、合并状态和评审的核实时间；同一提交的旧证据单独标注，切到新提交不沿用旧结论。限流时仅根据 GitHub 响应头提示重试时间，冷却期间同一收件箱不再发出请求。评审过期的卡片展示评审提交和当前提交的短 SHA。仍然只读、仅手动刷新，不读取 Token。
+>
+> Per-status verification timestamps, separate same-head cached evidence, a server-provided retry deadline when available, and side-by-side short SHAs for stale reviews. Public, read-only, and manual refresh only. The published contest build stays at 0.2.1.
+
 # 尺素 · GitHub PR 收件箱 for QwenPaw
 
 一张可以点墨的宣纸，也是一只真正能查 GitHub PR 的信匣。把跨仓库开放 PR 收到一处，分清 **CI 等待放行**、**已观察到的失败**、**合并冲突**与 **ClawSweeper 评审过期**。界面使用原创建模的墨痕、芦苇、舟、山和水，无外部图像依赖。

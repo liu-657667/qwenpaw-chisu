@@ -2,6 +2,9 @@
 import asyncio
 import re
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import ceil
+from time import time
 
 USER = re.compile(r"[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?", re.ASCII | re.I)
 REPO = re.compile(r"[a-z\d][a-z\d-]{0,38}/[a-z\d_.-]{1,100}", re.ASCII | re.I)
@@ -31,9 +34,31 @@ def pr_key(repo, number):
     return f"{repo.lower()}#{number}"
 
 
+def reset_time(headers, now=None):
+    """Use the later applicable GitHub deadline; never invent an ETA."""
+    now = time() if now is None else now
+    deadlines = []
+    retry = headers.get("retry-after", "")
+    if retry.isascii() and retry.isdecimal() and len(retry) <= 10:
+        deadlines.append(now + int(retry))
+    elif retry:
+        try:
+            date = parsedate_to_datetime(retry)
+            if date.tzinfo is not None:
+                deadlines.append(date.timestamp())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    reset = headers.get("x-ratelimit-reset", "")
+    if (headers.get("x-ratelimit-remaining") == "0"
+            and reset.isascii() and reset.isdecimal() and len(reset) <= 11):
+        deadlines.append(int(reset))
+    return max((ceil(t) for t in deadlines if now < t < 253402300799), default=None)
+
+
 class GitHubError(Exception):
-    def __init__(self, kind):
+    def __init__(self, kind, retry_at=None):
         self.kind = kind
+        self.retry_at = retry_at
         super().__init__(kind)
 
 
@@ -48,7 +73,7 @@ async def read(client, path, **params):
                     or "retry-after" in response.headers
                 )
             ):
-                raise GitHubError("rate_limited")
+                raise GitHubError("rate_limited", reset_time(response.headers))
             if response.status_code != 200:
                 raise GitHubError("unavailable")
             data = bytearray()
@@ -99,10 +124,10 @@ def review_status(comments, head, number):
         stale = STALE.search(body)
         token = REVIEWED.search(body)
         if stale and int(stale[1]) == number and stale[3] == head and stale[2] != head:
-            return "stale", item.get("id")
+            return "stale", item.get("id"), stale[2]
         if token:
-            return ("current" if token[1] == head else "stale"), item.get("id")
-    return UNKNOWN, None
+            return ("current" if token[1] == head else "stale"), item.get("id"), token[1]
+    return UNKNOWN, None, None
 
 
 async def fetch_inbox(client, user):
@@ -113,6 +138,7 @@ async def fetch_inbox(client, user):
     if not isinstance(items, list) or type(total) is not int:
         raise GitHubError("unavailable")
     warnings = set()
+    retry_at = None
     if result.get("incomplete_results") or total > LIMIT:
         warnings.add("limited_scope")
     sem = asyncio.Semaphore(3)
@@ -136,36 +162,49 @@ async def fetch_inbox(client, user):
                 return None
             conflict = "conflicting" if pr.get("mergeable") is False else "clear" if pr.get("mergeable") is True else UNKNOWN
             ci, run = UNKNOWN, None
-            review, comment = UNKNOWN, None
+            review, comment, reviewed_head = UNKNOWN, None, None
+            checked_at = {"conflict": stamp()} if conflict != UNKNOWN else {}
             workflows = await attempt(f"repos/{repo}/actions/runs", event="pull_request", head_sha=head, per_page=25)
             if workflows:
                 entries = workflows.get("workflow_runs", [])
                 if workflows.get("total_count", len(entries)) <= len(entries):
                     ci, run = ci_status(entries, head)
+                    if ci != UNKNOWN:
+                        checked_at["ci"] = stamp()
                 else:
                     warnings.add("partial")
             if repo.lower() == "openclaw/openclaw":
                 comments = await attempt(f"repos/{repo}/issues/{number}/comments", per_page=100)
                 if comments is not None and len(comments) < 100:
-                    review, comment = review_status(comments, head, number)
+                    review, comment, reviewed_head = review_status(comments, head, number)
+                    if review != UNKNOWN:
+                        checked_at["review"] = stamp()
                 elif comments is not None:
                     warnings.add("partial")
             title = pr.get("title")
             return key, {"title": title[:240] if isinstance(title, str) else "", "head": head, "ci": ci, "workflow": run, "review": review,
-                         "comment": comment, "conflict": conflict}
+                         "comment": comment, "conflict": conflict, "checked_at": checked_at,
+                         "reviewed_head": reviewed_head}
 
     async def attempt(path, **params):
+        nonlocal retry_at
         if "rate_limited" in warnings:
             return None
         try:
             return await read(client, path, **params)
         except GitHubError as exc:
+            if exc.retry_at is not None:
+                retry_at = max(retry_at or 0, exc.retry_at)
             warnings.add(exc.kind)
             warnings.add("partial")
             return None
 
     inspected = await asyncio.gather(*(inspect(x) for x in items[:LIMIT]))
-    return dict(x for x in inspected if x), warnings, total
+    return dict(x for x in inspected if x), warnings, total, retry_at
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat()
 
 
 FIELDS = ("ci", "review", "conflict")
@@ -179,26 +218,45 @@ def update(state, entries):
     """Retain last verified values on partial checks; mark each PR unread once."""
     previous = state.get("rows", {})
     merged = dict(previous)
+    observed = {}
     unread = dict(state.get("unread", {}))
     for key, current in entries.items():
         old = previous.get(key)
         row = dict(current)
         if old:
             changes = []
+            last_known = {}
+            same_head = old.get("head") == row.get("head")
             for field in FIELDS:
                 if row[field] == UNKNOWN:
-                    row[field] = old[field]
+                    if same_head and old[field] != UNKNOWN and old.get("checked_at", {}).get(field):
+                        last_known[field] = {"value": old[field], "at": old["checked_at"][field]}
                 elif row[field] != old[field]:
                     if old[field] != UNKNOWN or row[field] in {"failed", "stale", "conflicting"}:
                         changes.append(f"{field}: {LABELS[old[field]]} → {LABELS[row[field]]}")
             if changes:
                 unread[key] = changes
+            if last_known:
+                row["last_known"] = last_known
+        observed[key] = row
+        # Preserve the comparison baseline for unchecked fields on the same head,
+        # but do not pass cached evidence off as a fresh observation.
+        baseline = dict(row)
+        baseline.pop("last_known", None)
+        baseline["checked_at"] = dict(row.get("checked_at", {}))
+        if old and same_head:
+            for field in FIELDS:
+                if baseline[field] == UNKNOWN:
+                    baseline[field] = old[field]
+                    at = old.get("checked_at", {}).get(field)
+                    if at:
+                        baseline["checked_at"][field] = at
         merged.pop(key, None)
-        merged[key] = row
+        merged[key] = baseline
     # Protect file size; old missing items are not interpreted as closed.
     merged = dict(list(merged.items())[-40:])
     return {"rows": merged, "unread": {x: v for x, v in unread.items() if x in merged},
-            "last_scan": datetime.now(timezone.utc).isoformat()}
+            "last_scan": stamp(), "observed": observed}
 
 
 def report(user, rows, warnings, total, state):
@@ -206,7 +264,7 @@ def report(user, rows, warnings, total, state):
         _, row = item
         return (row["ci"] != "failed", row["conflict"] != "conflicting",
                 row["review"] != "stale", row["ci"] == "approval_required")
-    out = [f"# GitHub PR Inbox · @{user}", f"Public open PRs found: {total}; verified entries: {len(rows)}.",
+    out = [f"# GitHub PR Inbox · @{user}", f"Public open PRs found: {total}; PR details returned: {len(rows)}.",
            f"Unread changes: {len(state.get('unread', {}))}."]
     if warnings:
         out.append("Coverage is limited or incomplete (" + ", ".join(sorted(warnings)) + "). Unknown does not mean passed; missing PRs are not assumed closed.")
@@ -220,7 +278,15 @@ def report(user, rows, warnings, total, state):
                 value = f"[{value}](https://github.com/{repo}/actions/runs/{row['workflow']})"
             if field == "review" and type(row.get("comment")) is int:
                 value = f"[{value}]({url}#issuecomment-{row['comment']})"
+            at = row.get("checked_at", {}).get(field)
+            old = row.get("last_known", {}).get(field)
+            if at:
+                value += f" (verified {at})"
+            elif old:
+                value += f" (last verified: {LABELS[old['value']]} at {old['at']})"
             status += f" · {field}: {value}"
+        if row["review"] == "stale" and row.get("reviewed_head"):
+            status += f" · reviewed `{row['reviewed_head'][:7]}` → head `{row['head'][:7]}`"
         out.append("- " + status)
     if state.get("unread"):
         out.append("\n## Unread")

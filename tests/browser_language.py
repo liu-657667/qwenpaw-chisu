@@ -26,13 +26,13 @@ with sync_playwright() as p:
     const app=ReactDOM.createRoot(document.getElementById('root')), routes=new Map();
     window.calls=[];window.unavailable=false;
     const key='owner/repo#4', rows = {
-     [key]:{title:'Keep the original PR title',head:'a'.repeat(40),ci:'approval_required',conflict:'unknown',review:'stale',workflow:12,comment:17},
+     [key]:{title:'Keep the original PR title',head:'a'.repeat(40),ci:'approval_required',conflict:'unknown',review:'stale',reviewed_head:'c'.repeat(40),workflow:12,comment:17,checked_at:{ci:'2026-12-18T05:30:00Z',review:'2026-12-18T05:31:00Z'}},
      'owner/repo#5':{title:'Second letter',head:'b'.repeat(40),ci:'failed',conflict:'clear',review:'unknown',workflow:18}};
     window.QwenPaw={host:{React,useSelectedAgent:()=>({id:'default'}),
      fetch:(_url,opts)=>{const req=JSON.parse(opts.body);calls.push(req.action);
       return new Promise(resolve=>setTimeout(()=>resolve({json:async()=>({
        username:req.username,rows,unread:{[key]:['ci: unknown → CI waiting for action']},
-       warnings:['partial'],total:3,last_scan:'2026-12-18T05:36:53Z',error:window.unavailable?'rate_limited':null})}),350));}},
+       warnings:['partial'],total:3,last_scan:'2026-12-18T05:36:53Z',error:window.unavailable?'rate_limited':null,retry_at:window.unavailable?Math.ceil(Date.now()/1000)+90:null})}),350));}},
      route:{add:(_id,r)=>routes.set(r.id,r)},menu:{add:(_id,m)=>{const Menu=routes.get(m.route).component;app.render(React.createElement(Menu));}}};
     // SDK declares the menu first. Simulate the host selecting its registered route after both declare.
     QwenPaw.menu.add=(_id,m)=>{setTimeout(()=>app.render(React.createElement(routes.get(m.route).component)),0)};
@@ -48,6 +48,8 @@ with sync_playwright() as p:
   page.locator('.row').click()
   assert page.locator('#title').inner_text()=='Keep the original PR title'
   assert page.locator('#changes li').inner_text()=='CI：未知 → 等待放行'
+  assert "评审 ccccccc → 当前 aaaaaaa" in page.locator('.row').inner_text()
+  assert "已核实" in page.locator('#evidence').inner_text()
   canvas=page.locator('#ink')
   canvas.focus();page.keyboard.press('Enter')
   assert page.get_by_role('button',name='撤一笔').is_enabled()
@@ -68,11 +70,14 @@ with sync_playwright() as p:
   page.get_by_role('button',name='切换到中文').click()
   assert page.locator('#report').inner_text().startswith(('正在','GitHub 匿名'))
   page.wait_for_function("""()=>document.querySelector('#root [aria-label]').firstElementChild.shadowRoot.querySelector('#report').textContent.includes('GitHub 匿名接口限流')""")
+  assert "后可重试" in page.locator('#report').inner_text()
+  assert "上次核实" in page.locator('#evidence').inner_text()
   assert page.evaluate('calls')==['refresh','refresh']
   assert page.locator('#title').inner_text()=='Keep the original PR title'
   page.get_by_role('button',name='Switch to English').click()
   assert page.locator('#report').inner_text().startswith('GitHub anonymous rate limit reached')
+  assert "Retry after" in page.locator('#report').inner_text()
   mount()
-  assert page.locator('.shell').get_attribute('lang')=='en' and page.evaluate('calls')==[]
+  assert page.locator('.shell').get_attribute('lang')=='en'  and page.evaluate('calls')==[]
   assert not errors, errors
   print(width,'PASS: switch both ways, preserve selection, filter, username and ink; localized pending and failure; remember preference; no fetch on switch/reload')

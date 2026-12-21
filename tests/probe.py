@@ -24,14 +24,18 @@ async def acceptance(root):
         assert request.url.host == "api.github.com"
         assert "authorization" not in request.headers
         path = request.url.path
+        if phase == "timed-limit":
+            return httpx.Response(429, headers={"retry-after": "90"})
         if phase == "limited":
             return httpx.Response(403, headers={"x-ratelimit-remaining":"0"})
         if path == "/search/issues":
             return httpx.Response(200, json={"total_count":1,"items":[{"number":1,
                 "repository_url":"https://api.github.com/repos/openclaw/openclaw"}]})
         if "/pulls/" in path:
-            return httpx.Response(200, json={"state":"open","head":{"sha":H},"mergeable":True})
+            return httpx.Response(200, json={"state":"open","head":{"sha":OLD if phase == "new-head" else H},"mergeable":True})
         if path.endswith("/actions/runs"):
+            if phase in {"partial", "new-head"}:
+                return httpx.Response(503)
             return httpx.Response(200, json={"total_count":2,"workflow_runs":[
                 {"id":2,"name":"CI","head_sha":H,"event":"pull_request","status":"completed",
                  "conclusion":"action_required" if phase=="baseline" else "failure"},
@@ -109,11 +113,31 @@ async def acceptance(root):
             assert changed["rows"][key]["review"] == "stale"
             assert list(changed["unread"]) == [key]
             assert list((await web(host, "refresh"))[1]["unread"]) == [key]
+            assert changed["rows"][key]["reviewed_head"] == OLD
+            phase = "partial"
+            _, partial = await web(host, "refresh")
+            row = partial["rows"][key]
+            assert row["ci"] == "unknown" and "ci" not in row["checked_at"]
+            assert row["last_known"]["ci"]["value"] == "failed"
+            assert partial["unread"].keys() == changed["unread"].keys()
+            phase = "new-head"
+            _, advanced = await web(host, "refresh")
+            assert advanced["rows"][key]["head"] == OLD
+            assert "ci" not in advanced["rows"][key].get("last_known", {})
+            phase = "failure"
+            await web(host, "refresh")
             phase = "limited"
             status, preserved = await web(host, "refresh")
             assert status == 429 and preserved["error"] == "rate_limited" and list(preserved["unread"]) == [key]
             assert (await web(host, "not-an-action"))[0] == 400
             assert (await web(host, "cached"))[1]["rows"] == preserved["rows"]
+            phase = "timed-limit"
+            status, timed = await web(host, "refresh")
+            assert status == 429 and timed["retry_at"] > 0 and timed["rows"] == preserved["rows"]
+            after_limit = calls
+            assert (await web(host, "refresh")) == (429, timed)
+            assert calls == after_limit
+            print("PASS 5: same-head history timestamp, new-head isolation, SHA provenance and cooldown")
         async with PluginTestHost(root) as host:
             await host.load(PLUGIN)
             assert list((await web(host, "cached"))[1]["unread"]) == [key]

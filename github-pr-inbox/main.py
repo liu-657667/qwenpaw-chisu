@@ -1,6 +1,8 @@
 """QwenPaw public SDK entry point."""
 import asyncio
 from collections import defaultdict
+from datetime import datetime, timezone
+from time import time
 
 import httpx
 from qwenpaw.plugins import PluginContext
@@ -30,7 +32,8 @@ class Plugin:
         def snapshot(state, error=None):
             return dict(username=username, rows=state.get("observed", {}),
                         unread=state.get("unread", {}), warnings=state.get("warnings", []),
-                        total=state.get("total", 0), last_scan=state.get("last_scan"), error=error)
+                        total=state.get("total", 0), last_scan=state.get("last_scan"),
+                        retry_at=state.get("retry_at"), error=error)
 
         store = f"inbox-{username}.json"
         async with self.locks[call.workspace_id]:
@@ -43,22 +46,35 @@ class Plugin:
                 return 200, snapshot(state)
             if action == "cached":
                 return 200, snapshot(state)
+            if state.get("retry_at") and state["retry_at"] > time():
+                return 429, snapshot(state, "rate_limited")
+
+            async def limited(retry_at):
+                if retry_at is not None:
+                    call.check_cancelled()
+                    state["retry_at"] = retry_at
+                    await call.storage.awrite_json(store, state)
+                return 429, snapshot(state, "rate_limited")
+
             try:
                 async with asyncio.timeout(45):
                     async with httpx.AsyncClient(
                         headers={"Accept": "application/vnd.github+json", "User-Agent": "qwenpaw-github-pr-inbox"},
                         timeout=httpx.Timeout(7), follow_redirects=False,
                     ) as client:
-                        rows, warnings, total = await fetch_inbox(client, username)
+                        rows, warnings, total, retry_at = await fetch_inbox(client, username)
             except (GitHubError, TimeoutError) as exc:
                 reason = exc.kind if isinstance(exc, GitHubError) else "timeout"
-                return (429 if reason == "rate_limited" else 503), snapshot(state, reason)
+                if reason == "rate_limited":
+                    return await limited(exc.retry_at)
+                return 503, snapshot(state, reason)
             call.check_cancelled()
             if not rows and ("partial" in warnings or "rate_limited" in warnings):
-                return (429 if "rate_limited" in warnings else 503), snapshot(
-                    state, "rate_limited" if "rate_limited" in warnings else "partial")
+                if "rate_limited" in warnings:
+                    return await limited(retry_at)
+                return 503, snapshot(state, "partial")
             state = update(state, rows)
-            state.update(observed=rows, warnings=sorted(warnings), total=total)
+            state.update(warnings=sorted(warnings), total=total, retry_at=retry_at)
             await call.storage.awrite_json(store, state)
             return 200, snapshot(state)
 
@@ -73,8 +89,11 @@ class Plugin:
     async def inbox(self, call: ToolContext, args: dict) -> ToolResult:
         status, data = await self.scan(call, args)
         if status != 200:
+            retry_at = data.get("retry_at")
+            eta = (f" Retry after {datetime.fromtimestamp(retry_at, timezone.utc).isoformat()}."
+                   if retry_at and retry_at > time() else "")
             return ToolResult.text(
-                f"GitHub refresh did not complete ({data['error']}). Cached state and unread changes were kept.",
+                f"GitHub refresh did not complete ({data['error']}). Cached state and unread changes were kept.{eta}",
                 is_error=True)
         if args.get("action") == "mark_all_read":
             return ToolResult.text(f"Marked @{data['username']}'s inbox as read in this workspace.")
