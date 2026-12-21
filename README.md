@@ -1,4 +1,4 @@
-> **0.2.2 候选版 / Preview**：每条 PR 拆分显示 CI、合并状态和评审的核实时间；同一提交的旧证据单独标注，切到新提交不沿用旧结论。合并证据同时匹配目标提交；部分刷新时，仍在搜索结果中的未读 PR 保留为「未核实」。限流时仅根据 GitHub 响应头提示重试时间，冷却期间同一收件箱不再发出请求。评审过期的卡片展示评审提交和当前提交的短 SHA。仍然只读、仅手动刷新，不读取 Token。
+> **v0.2.2 / GitHub Release**：每条 PR 拆分显示 CI、合并状态和评审的核实时间；同一提交的旧证据单独标注，切到新提交不沿用旧结论。合并证据同时匹配目标提交；部分刷新时，仍在搜索结果中的未读 PR 保留为「未核实」。限流时仅根据 GitHub 响应头提示重试时间，冷却期间同一收件箱不再发出请求。评审过期的卡片展示评审提交和当前提交的短 SHA。仍然只读、仅手动刷新，不读取 Token。
 >
 > Per-status verification timestamps, a merge cache keyed by head and base, unverified unread cards retained during a partial refresh, a server-provided retry deadline when available, and side-by-side short SHAs for stale reviews. Public, read-only, and manual refresh only. The published contest build stays at 0.2.1.
 
@@ -6,7 +6,7 @@
 
 一张可以点墨的宣纸，也是一只真正能查 GitHub PR 的信匣。把跨仓库开放 PR 收到一处，分清 **CI 等待放行**、**已观察到的失败**、**合并冲突**与 **ClawSweeper 评审过期**。界面使用原创建模的墨痕、芦苇、舟、山和水，无外部图像依赖。
 
-[AgentScope 插件广场 · v0.2.1](https://platform.agentscope.io/plugins/github-pr-inbox) · Apache-2.0
+[GitHub ZIP · v0.2.2](https://github.com/liu-657667/qwenpaw-chisu/releases/tag/v0.2.2) · [AgentScope 插件广场 · v0.2.1](https://platform.agentscope.io/plugins/github-pr-inbox) · Apache-2.0
 
 ![尺素在 QwenPaw 2.3.1 Console 中读取公开 PR 的实测截图](docs/qwenpaw-chisu-021-console-en.webp)
 
@@ -14,7 +14,7 @@
 
 ## 安装
 
-需要支持 Public Plugin SDK 1.2 的 QwenPaw。0.2.1 已在 QwenPaw 2.3.1 正式版 Console、Linux / Python 3.12 验证。可从插件广场安装，或克隆本仓库后从源码安装：
+需要支持 Public Plugin SDK 1.2 的 QwenPaw。0.2.2 已在 QwenPaw 2.3.1 正式版 Console、Linux / Python 3.12 验证。从 GitHub Release 下载 ZIP，在运行中的 QwenPaw 插件管理中导入；插件广场仍提供 0.2.1。也可从源码安装：
 
 ```sh
 qwenpaw plugin install "$PWD/github-pr-inbox"
@@ -39,8 +39,9 @@ qwenpaw app --host 127.0.0.1
 | 2. 当前提交和未读 | 主 CI 变为 failure，机器人评审对应旧 SHA；连续刷新两次 | 判断失败和评审过期，只有同一条未读 | 通过 |
 | 3. 限流、隔离与重开 | 建立未读后触发 429，再读缓存、切换账号/宿主身份/工作区、重开后标已读 | 旧记录不丢，隔离身份无旧缓存，重开仍未读，明确标记后归零 | 通过 |
 
-## 本轮验证范围
+## 验证范围
 
+- **0.2.2**：最终 ZIP 导入 QwenPaw 2.3.1，正式 Console 真实匿名刷新返回 5 条公开 PR，3 条明细核实、2 条因限流待核实但仍留在列表。中英文切换保留选中 PR，重开保留语言。部分刷新和合并目标变更均有确定性回归。
 - QwenPaw 2.3.1 正式版：安装 0.2.1 并从正式 Console 工具栏打开；真实匿名 GitHub 刷新取得当次搜索的 5/5 条明细。现场检查切换语言保留选中 PR 与未读、不重复请求；390px 检查和重载后语言保留。
 - 早期验证：QwenPaw CLI 安装/查看信息、SDK 工具和 HTTP 路由验证通过。
 - 真实 QwenPaw 后端向公开 GitHub 查询：当次搜索返回 5 条，取得 3 条 PR 明细；另有请求未完整核实，结果明确标注部分覆盖。
