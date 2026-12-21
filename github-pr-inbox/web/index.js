@@ -231,7 +231,8 @@ let message={kind:'text',text:'输入 GitHub 用户名，打开公开 PR 收件�
 function showReport(){
  if(message.kind==='text'){$('report').textContent=tr(message.text);return}
  const {data:d,action}=message, username=d.username;
- const count=Object.keys(d.rows).length, unread=Object.keys(d.unread).length;
+ const list=Object.values(d.rows), count=list.filter(row=>!row.listed_only).length;
+ const unread=Object.keys(d.unread).length;
  const warning=d.warnings?.length?tr(' · 明细可能不全，未核实不等于通过。'):'';
  const at=clockLabel(d.last_scan||'');
  if(d.error){

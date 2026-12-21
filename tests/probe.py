@@ -146,6 +146,99 @@ async def acceptance(root):
 
 
 
+
+async def partial_list_acceptance(root):
+    """Exercise two-row refresh, cooldown and merge-base changes through the app route."""
+    phase = "baseline"
+    calls = 0
+    key_a, key_b = "openclaw/openclaw#1", "openclaw/openclaw#2"
+    base_x, base_y = "c" * 40, "d" * 40
+
+    def route(request):
+        nonlocal calls
+        calls += 1
+        assert request.method == "GET" and request.url.host == "api.github.com"
+        assert "authorization" not in request.headers
+        path = request.url.path
+        if path == "/search/issues":
+            return httpx.Response(200, json={"total_count":2,"items":[
+                {"number":n, "title":f"Letter {n}", "repository_url":"https://api.github.com/repos/openclaw/openclaw"}
+                for n in (1,2)]})
+        if "/pulls/" in path:
+            n = int(path.rsplit("/", 1)[-1])
+            if phase == "mixed" and n == 2:
+                return httpx.Response(429, headers={"Retry-After":"90"})
+            if phase == "closed" and n == 2:
+                return httpx.Response(200, json={"state":"closed"})
+            moved = n == 1 and phase in {"base-unknown", "base-conflict", "closed"}
+            return httpx.Response(200, json={"state":"open", "title":f"Letter {n}",
+                "head":{"sha":H if n == 1 else OLD}, "base":{"sha":base_y if moved else base_x},
+                "mergeable":None if moved and phase == "base-unknown" else not moved})
+        if path.endswith("/actions/runs"):
+            sha = request.url.params.get("head_sha")
+            return httpx.Response(200, json={"workflow_runs":[{"id":9,"name":"CI","head_sha":sha,
+                "event":"pull_request","status":"completed",
+                "conclusion":"failure" if sha == OLD and phase != "baseline" else "success"}]})
+        if path.endswith("/comments"):
+            if phase == "base-unknown":
+                return httpx.Response(503)
+            return httpx.Response(200, json=[{"id":12,"user":{"type":"Bot","login":"clawsweeper[bot]"},
+                "body":f"**Reviewed head:** `{H if '/issues/1/' in path else OLD}`"}])
+        raise AssertionError(path)
+
+    base = httpx.AsyncClient
+    def client(*args, **kwargs):
+        if kwargs.get("headers", {}).get("User-Agent") == "qwenpaw-github-pr-inbox":
+            kwargs["transport"] = httpx.MockTransport(route)
+        return base(*args, **kwargs)
+
+    async def web(host, action):
+        res = await host.request("POST", "/api/github-pr-inbox/inbox",
+                json={"username":"example-user","action":action}, user_id="alice", workspace_id="test")
+        return res.status, res.json()
+
+    with patch.object(httpx, "AsyncClient", client):
+        async with PluginTestHost(root) as host:
+            await host.load(PLUGIN)
+            _, start = await web(host, "refresh")
+            assert start["rows"][key_a]["conflict"] == "clear" and not start["unread"]
+            phase = "unread"
+            _, changed = await web(host, "refresh")
+            assert list(changed["unread"]) == [key_b]
+            phase = "mixed"
+            status, mixed = await web(host, "refresh")
+            assert status == 200 and list(mixed["unread"]) == [key_b]
+            row = mixed["rows"][key_b]
+            assert row["listed_only"] and row["title"] == "Letter 2" and row["head"] is None
+            assert all(row[field] == "unknown" for field in ("ci", "conflict", "review"))
+            assert not row["checked_at"] and "last_known" not in row
+            count = calls
+            assert (await web(host,"refresh"))[0] == 429
+            assert calls == count
+            assert (await web(host,"cached"))[1]["rows"] == mixed["rows"]
+
+        async with PluginTestHost(root / "base-change") as host:
+            await host.load(PLUGIN)
+            phase = "baseline"
+            _, baseline = await web(host, "refresh")
+            assert baseline["rows"][key_a]["checked_at"]["conflict"]
+            phase = "base-unknown"
+            _, pending = await web(host, "refresh")
+            row = pending["rows"][key_a]
+            assert row["head"] == H and row["base"] == base_y and row["conflict"] == "unknown"
+            assert "conflict" not in row["last_known"] and row["last_known"]["review"]["value"] == "current"
+            phase = "base-conflict"
+            _, failed = await web(host, "refresh")
+            assert failed["rows"][key_a]["conflict"] == "conflicting"
+            assert any("merge conflict" in change for change in failed["unread"][key_a])
+            phase = "closed"
+            _, closed = await web(host, "refresh")
+            assert key_b not in closed["rows"] and key_b not in closed["unread"]
+    print("PASS 6: mixed refresh retains unverified unread card during cooldown; merge evidence follows base")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         asyncio.run(acceptance(Path(directory)))
+    with TemporaryDirectory() as directory:
+        asyncio.run(partial_list_acceptance(Path(directory)))

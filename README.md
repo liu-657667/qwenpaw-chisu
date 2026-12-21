@@ -1,6 +1,6 @@
-> **0.2.2 候选版 / Preview**：每条 PR 拆分显示 CI、合并状态和评审的核实时间；同一提交的旧证据单独标注，切到新提交不沿用旧结论。限流时仅根据 GitHub 响应头提示重试时间，冷却期间同一收件箱不再发出请求。评审过期的卡片展示评审提交和当前提交的短 SHA。仍然只读、仅手动刷新，不读取 Token。
+> **0.2.2 候选版 / Preview**：每条 PR 拆分显示 CI、合并状态和评审的核实时间；同一提交的旧证据单独标注，切到新提交不沿用旧结论。合并证据同时匹配目标提交；部分刷新时，仍在搜索结果中的未读 PR 保留为「未核实」。限流时仅根据 GitHub 响应头提示重试时间，冷却期间同一收件箱不再发出请求。评审过期的卡片展示评审提交和当前提交的短 SHA。仍然只读、仅手动刷新，不读取 Token。
 >
-> Per-status verification timestamps, separate same-head cached evidence, a server-provided retry deadline when available, and side-by-side short SHAs for stale reviews. Public, read-only, and manual refresh only. The published contest build stays at 0.2.1.
+> Per-status verification timestamps, a merge cache keyed by head and base, unverified unread cards retained during a partial refresh, a server-provided retry deadline when available, and side-by-side short SHAs for stale reviews. Public, read-only, and manual refresh only. The published contest build stays at 0.2.1.
 
 # 尺素 · GitHub PR 收件箱 for QwenPaw
 
@@ -14,7 +14,7 @@
 
 ## 安装
 
-需要支持 Public Plugin SDK 1.2 的 QwenPaw。已在 QwenPaw 2.3.1 正式版 Console、Linux / Python 3.12 验证。可从插件广场安装，或克隆本仓库后从源码安装：
+需要支持 Public Plugin SDK 1.2 的 QwenPaw。0.2.1 已在 QwenPaw 2.3.1 正式版 Console、Linux / Python 3.12 验证。可从插件广场安装，或克隆本仓库后从源码安装：
 
 ```sh
 qwenpaw plugin install "$PWD/github-pr-inbox"

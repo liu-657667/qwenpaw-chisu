@@ -30,8 +30,10 @@ class Plugin:
             return 400, {"error": "invalid_username"}
 
         def snapshot(state, error=None):
-            return dict(username=username, rows=state.get("observed", {}),
-                        unread=state.get("unread", {}), warnings=state.get("warnings", []),
+            visible = state.get("observed", {})
+            return dict(username=username, rows=visible,
+                        unread={k: v for k, v in state.get("unread", {}).items() if k in visible},
+                        warnings=state.get("warnings", []),
                         total=state.get("total", 0), last_scan=state.get("last_scan"),
                         retry_at=state.get("retry_at"), error=error)
 
@@ -62,7 +64,7 @@ class Plugin:
                         headers={"Accept": "application/vnd.github+json", "User-Agent": "qwenpaw-github-pr-inbox"},
                         timeout=httpx.Timeout(7), follow_redirects=False,
                     ) as client:
-                        rows, warnings, total, retry_at = await fetch_inbox(client, username)
+                        rows, warnings, total, retry_at, unverified = await fetch_inbox(client, username)
             except (GitHubError, TimeoutError) as exc:
                 reason = exc.kind if isinstance(exc, GitHubError) else "timeout"
                 if reason == "rate_limited":
@@ -73,7 +75,7 @@ class Plugin:
                 if "rate_limited" in warnings:
                     return await limited(retry_at)
                 return 503, snapshot(state, "partial")
-            state = update(state, rows)
+            state = update(state, rows, unverified)
             state.update(warnings=sorted(warnings), total=total, retry_at=retry_at)
             await call.storage.awrite_json(store, state)
             return 200, snapshot(state)

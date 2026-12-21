@@ -139,6 +139,7 @@ async def fetch_inbox(client, user):
         raise GitHubError("unavailable")
     warnings = set()
     retry_at = None
+    unverified = {}
     if result.get("incomplete_results") or total > LIMIT:
         warnings.add("limited_scope")
     sem = asyncio.Semaphore(3)
@@ -155,11 +156,16 @@ async def fetch_inbox(client, user):
             return None
         async with sem:
             pr = await attempt(f"repos/{repo}/pulls/{number}")
-            if not pr or pr.get("state") != "open":
+            if pr is not None and pr.get("state") == "closed":
                 return None
-            head = (pr.get("head") or {}).get("sha", "")
-            if not SHA.fullmatch(head):
+            head = ((pr or {}).get("head") or {}).get("sha", "")
+            if not pr or pr.get("state") != "open" or not isinstance(head, str) or not SHA.fullmatch(head):
+                title = item.get("title")
+                unverified[key] = title[:240] if isinstance(title, str) else ""
+                warnings.add("partial")
                 return None
+            base = (pr.get("base") or {}).get("sha")
+            base = base if isinstance(base, str) and SHA.fullmatch(base) else None
             conflict = "conflicting" if pr.get("mergeable") is False else "clear" if pr.get("mergeable") is True else UNKNOWN
             ci, run = UNKNOWN, None
             review, comment, reviewed_head = UNKNOWN, None, None
@@ -184,7 +190,7 @@ async def fetch_inbox(client, user):
             title = pr.get("title")
             return key, {"title": title[:240] if isinstance(title, str) else "", "head": head, "ci": ci, "workflow": run, "review": review,
                          "comment": comment, "conflict": conflict, "checked_at": checked_at,
-                         "reviewed_head": reviewed_head}
+                         "reviewed_head": reviewed_head, "base": base}
 
     async def attempt(path, **params):
         nonlocal retry_at
@@ -200,7 +206,7 @@ async def fetch_inbox(client, user):
             return None
 
     inspected = await asyncio.gather(*(inspect(x) for x in items[:LIMIT]))
-    return dict(x for x in inspected if x), warnings, total, retry_at
+    return dict(x for x in inspected if x), warnings, total, retry_at, unverified
 
 
 def stamp():
@@ -214,8 +220,14 @@ LABELS = {"failed": "CI failed", "approval_required": "CI waiting for action",
           "conflicting": "merge conflict", "clear": "no merge conflict", UNKNOWN: "unknown"}
 
 
-def update(state, entries):
-    """Retain last verified values on partial checks; mark each PR unread once."""
+def evidence_matches(old, current, field):
+    return old.get("head") == current.get("head") and (
+        field != "conflict" or (bool(current.get("base")) and old.get("base") == current["base"])
+    )
+
+
+def update(state, entries, unverified=None):
+    """Separate observations from baselines; retain still-listed partial rows."""
     previous = state.get("rows", {})
     merged = dict(previous)
     observed = {}
@@ -226,10 +238,9 @@ def update(state, entries):
         if old:
             changes = []
             last_known = {}
-            same_head = old.get("head") == row.get("head")
             for field in FIELDS:
                 if row[field] == UNKNOWN:
-                    if same_head and old[field] != UNKNOWN and old.get("checked_at", {}).get(field):
+                    if evidence_matches(old, row, field) and old[field] != UNKNOWN and old.get("checked_at", {}).get(field):
                         last_known[field] = {"value": old[field], "at": old["checked_at"][field]}
                 elif row[field] != old[field]:
                     if old[field] != UNKNOWN or row[field] in {"failed", "stale", "conflicting"}:
@@ -239,20 +250,24 @@ def update(state, entries):
             if last_known:
                 row["last_known"] = last_known
         observed[key] = row
-        # Preserve the comparison baseline for unchecked fields on the same head,
-        # but do not pass cached evidence off as a fresh observation.
+        # Keep an unchecked field only within the same verification scope.
         baseline = dict(row)
         baseline.pop("last_known", None)
         baseline["checked_at"] = dict(row.get("checked_at", {}))
-        if old and same_head:
+        if old:
             for field in FIELDS:
-                if baseline[field] == UNKNOWN:
+                if baseline[field] == UNKNOWN and evidence_matches(old, baseline, field):
                     baseline[field] = old[field]
                     at = old.get("checked_at", {}).get(field)
                     if at:
                         baseline["checked_at"][field] = at
         merged.pop(key, None)
         merged[key] = baseline
+    for key, title in (unverified or {}).items():
+        if key not in observed:
+            observed[key] = {"title": title or previous.get(key, {}).get("title", ""),
+                             "head": None, "listed_only": True, "checked_at": {},
+                             **dict.fromkeys(FIELDS, UNKNOWN)}
     # Protect file size; old missing items are not interpreted as closed.
     merged = dict(list(merged.items())[-40:])
     return {"rows": merged, "unread": {x: v for x, v in unread.items() if x in merged},
@@ -264,7 +279,8 @@ def report(user, rows, warnings, total, state):
         _, row = item
         return (row["ci"] != "failed", row["conflict"] != "conflicting",
                 row["review"] != "stale", row["ci"] == "approval_required")
-    out = [f"# GitHub PR Inbox · @{user}", f"Public open PRs found: {total}; PR details returned: {len(rows)}.",
+    verified = sum(not row.get("listed_only") for row in rows.values())
+    out = [f"# GitHub PR Inbox · @{user}", f"Public open PRs found: {total}; PR details returned: {verified}.",
            f"Unread changes: {len(state.get('unread', {}))}."]
     if warnings:
         out.append("Coverage is limited or incomplete (" + ", ".join(sorted(warnings)) + "). Unknown does not mean passed; missing PRs are not assumed closed.")
@@ -272,6 +288,9 @@ def report(user, rows, warnings, total, state):
         repo, number = key.split("#")
         url = f"https://github.com/{repo}/pull/{number}"
         status = f"[{key}]({url})"
+        if row.get("listed_only"):
+            out.append("- " + status + " · details unverified")
+            continue
         for field in FIELDS:
             value = LABELS[row[field]]
             if field == "ci" and row.get("workflow"):

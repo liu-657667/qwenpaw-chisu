@@ -18,3 +18,9 @@ PASS actual Console: menu, route, cache API, art/undo/clear and 390px layout. Ho
 0.2.1 bilingual UI (mock API through the packaged frontend; not a new full host run):
 1440 PASS: switch both ways, preserve selection, filter, username and ink; localized pending and failure; remember preference; no fetch on switch/reload
 390 PASS: switch both ways, preserve selection, filter, username and ink; localized pending and failure; remember preference; no fetch on switch/reload
+
+0.2.2 candidate follow-up:
+- 4 deterministic evidence tests and 6 QwenPaw 2.3.1 SDK acceptance cases passed.
+- Both added regressions fail on the previous source: the unread row is missing after a mixed partial refresh; old merge evidence is reused after the base advances.
+- Chromium 1440 and 390 px with controlled responses: unverified unread row visible, details count excludes the unverified row, bilingual state retained.
+- The final package uploaded through the running QwenPaw 2.3.1 host and the installed files matched every ZIP entry. The registered plugin route loaded in the real Console. The anonymous GitHub refresh was not accepted: the cloud search timed out. No stable release claim.

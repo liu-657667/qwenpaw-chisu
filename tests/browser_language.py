@@ -27,11 +27,12 @@ with sync_playwright() as p:
     window.calls=[];window.unavailable=false;
     const key='owner/repo#4', rows = {
      [key]:{title:'Keep the original PR title',head:'a'.repeat(40),ci:'approval_required',conflict:'unknown',review:'stale',reviewed_head:'c'.repeat(40),workflow:12,comment:17,checked_at:{ci:'2026-12-18T05:30:00Z',review:'2026-12-18T05:31:00Z'}},
-     'owner/repo#5':{title:'Second letter',head:'b'.repeat(40),ci:'failed',conflict:'clear',review:'unknown',workflow:18}};
+     'owner/repo#5':{title:'Second letter',head:'b'.repeat(40),ci:'failed',conflict:'clear',review:'unknown',workflow:18},
+     'owner/repo#6':{title:'Unverified letter',head:null,ci:'unknown',conflict:'unknown',review:'unknown',listed_only:true}};
     window.QwenPaw={host:{React,useSelectedAgent:()=>({id:'default'}),
      fetch:(_url,opts)=>{const req=JSON.parse(opts.body);calls.push(req.action);
       return new Promise(resolve=>setTimeout(()=>resolve({json:async()=>({
-       username:req.username,rows,unread:{[key]:['ci: unknown → CI waiting for action']},
+       username:req.username,rows,unread:{[key]:['ci: unknown → CI waiting for action'],'owner/repo#6':['ci: passed → CI failed']},
        warnings:['partial'],total:3,last_scan:'2026-12-18T05:36:53Z',error:window.unavailable?'rate_limited':null,retry_at:window.unavailable?Math.ceil(Date.now()/1000)+90:null})}),350));}},
      route:{add:(_id,r)=>routes.set(r.id,r)},menu:{add:(_id,m)=>{const Menu=routes.get(m.route).component;app.render(React.createElement(Menu));}}};
     // SDK declares the menu first. Simulate the host selecting its registered route after both declare.
@@ -63,6 +64,14 @@ with sync_playwright() as p:
   assert page.get_by_role('textbox',name='GitHub username').input_value()=='Example'
   assert page.locator('nav button[data-k=wait]').get_attribute('aria-pressed')=='true'
   assert page.evaluate('calls')==['refresh']
+  assert '2/3 PR details returned · 2 unread' in page.locator('#report').inner_text()
+  if width==390: page.locator('#back').click()
+  page.locator('nav button[data-k=unread]').click()
+  letter=page.locator('.row').filter(has_text='Unverified letter')
+  expect_letter=letter.inner_text()
+  assert 'Unverified' in expect_letter and 'Unread' in expect_letter
+  page.locator('nav button[data-k=wait]').click()
+  page.locator('.row').click()
   assert page.locator('.shell').evaluate('x=>x.scrollWidth<=x.clientWidth+1')
   if width==1440: page.screenshot(path='chisu-english-preview.png')
   page.evaluate('window.unavailable=true')

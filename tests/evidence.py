@@ -39,6 +39,20 @@ class EvidenceTests(unittest.TestCase):
         legacy = inbox.update({"rows":{key:dict(base, checked_at={})}}, {key:partial})
         self.assertNotIn("last_known", legacy["observed"][key])
 
+    def test_conflict_cache_requires_same_base_as_well_as_head(self):
+        key = "owner/repo#1"
+        checked = "2026-12-18T00:00:01Z"
+        row = dict(head="a"*40, base="c"*40, ci="unknown", review="current", conflict="clear",
+                   checked_at={"conflict": checked, "review": checked})
+        state = inbox.update({}, {key: row})
+        pending = dict(row, review="unknown", conflict="unknown", checked_at={})
+        same = inbox.update(state, {key: pending})["observed"][key]
+        self.assertEqual(same["last_known"]["conflict"], {"value": "clear", "at": checked})
+        for changed in ("d"*40, None):
+            shifted = inbox.update(state, {key: dict(pending, base=changed)})["observed"][key]
+            self.assertNotIn("conflict", shifted["last_known"])
+            self.assertEqual(shifted["last_known"]["review"]["value"], "current")
+
     def test_review_carries_real_old_head_even_for_text_marker(self):
         head, old = "a"*40, "b"*40
         user = {"login":"clawsweeper[bot]", "type":"Bot"}
