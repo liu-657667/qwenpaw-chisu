@@ -1,4 +1,5 @@
 # 尺素 · GitHub PR 收件箱｜三个可复现案例
+> 历史 v0.2.1 固定案例和截图，保留用于旧信匣回归；当前工作台 v0.3.0 已在官方 Console 实测，见 [README](../README.md)。
 
 作品 0.2.1：[插件市场](https://platform.agentscope.io/plugins/github-pr-inbox) · [源码](https://github.com/liu-657667/qwenpaw-chisu) · [社区介绍](https://platform.agentscope.io/community/articles/32ce401f727040e6aad00a33c048d1ac)
 

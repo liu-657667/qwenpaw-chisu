@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 root=Path(__file__).resolve().parents[1]
 assets=Path(os.environ["REACT_UMD_DIR"])
-bundle=root/'github-pr-inbox/web/index.js'
+bundle=root/'github-pr-inbox/web/legacy.js'
 url='http://127.0.0.1:28195'
 with sync_playwright() as p:
  args=["--no-sandbox","--disable-gpu","--disable-dev-shm-usage"]

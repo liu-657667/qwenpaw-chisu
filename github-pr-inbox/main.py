@@ -10,6 +10,7 @@ from qwenpaw.plugins.apps import AppContext, HttpRequest, HttpResponse, PawApp
 from qwenpaw.plugins.tools import ToolContext, ToolResult, ToolSpec
 
 from .inbox import GitHubError, fetch_inbox, login, report, update
+from .workbench import Workbench
 
 
 class Plugin:
@@ -17,6 +18,8 @@ class Plugin:
         self.locks = defaultdict(asyncio.Lock)
         self.app = PawApp("尺素", app_id="github-pr-inbox")
         self.app.route("/inbox", methods=("POST",), max_body_bytes=2048)(self.http_inbox)
+        self.workbench = Workbench(self.locks)
+        self.workbench.register(self.app)
 
     async def scan(self, call, args):
         if not isinstance(args, dict) or set(args) - {"username", "action"}:
@@ -48,6 +51,9 @@ class Plugin:
                 return 200, snapshot(state)
             if action == "cached":
                 return 200, snapshot(state)
+            if self.workbench.cooldown > time()*1000:
+                state["retry_at"] = self.workbench.cooldown / 1000
+                return 429, snapshot(state, "rate_limited")
             if state.get("retry_at") and state["retry_at"] > time():
                 return 429, snapshot(state, "rate_limited")
 
@@ -55,6 +61,7 @@ class Plugin:
                 if retry_at is not None:
                     call.check_cancelled()
                     state["retry_at"] = retry_at
+                    self.workbench.cooldown=max(self.workbench.cooldown,retry_at*1000)
                     await call.storage.awrite_json(store, state)
                 return 429, snapshot(state, "rate_limited")
 

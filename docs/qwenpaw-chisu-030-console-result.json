@@ -1,0 +1,19 @@
+{
+  "official_registry": true,
+  "http_status": 200,
+  "observations": 88,
+  "incomplete": true,
+  "search_incomplete": false,
+  "retry_at": 1798101234000,
+  "checked_at": "2026-12-24T08:28:09.249Z",
+  "scan_count": 1,
+  "toolbar": "部分结果待核实；未读记录和上次已知状态会保留。 · 限流冷却至 2026/12/24 00:33:54 · 上次刷新：2026/12/24 00:28:09",
+  "visible_account": "@liu-657667",
+  "cache_writes": 2,
+  "public_data_visible": true,
+  "reopened_account": true,
+  "reopened_toolbar": "限流冷却至 2026/12/24 00:33:54 · 上次刷新：2026/12/24 00:28:09",
+  "reopened_cached_report": true,
+  "frontend_nonlocal_requests": [],
+  "pypi_version_checks_blocked": 2
+}

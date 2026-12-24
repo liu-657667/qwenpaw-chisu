@@ -1,62 +1,55 @@
-> **v0.2.2 / GitHub Release**：每条 PR 拆分显示 CI、合并状态和评审的核实时间；同一提交的旧证据单独标注，切到新提交不沿用旧结论。合并证据同时匹配目标提交；部分刷新时，仍在搜索结果中的未读 PR 保留为「未核实」。限流时仅根据 GitHub 响应头提示重试时间，冷却期间同一收件箱不再发出请求。评审过期的卡片展示评审提交和当前提交的短 SHA。仍然只读、仅手动刷新，不读取 Token。
->
-> Per-status verification timestamps, a merge cache keyed by head and base, unverified unread cards retained during a partial refresh, a server-provided retry deadline when available, and side-by-side short SHAs for stale reviews. Public, read-only, and manual refresh only. The published contest build stays at 0.2.1.
+# 尺素 · Silkletter for QwenPaw
 
-# 尺素 · GitHub PR 收件箱 for QwenPaw
+一纸尽览开发日常。尺素从 GitHub PR 收件箱升级为四页开发助手：收件箱、仓库、CI 诊断、周报。延续宣纸、墨痕、山水与朱砂印章的设计；所有数据查询均由使用者手动发起。
 
-一张可以点墨的宣纸，也是一只真正能查 GitHub PR 的信匣。把跨仓库开放 PR 收到一处，分清 **CI 等待放行**、**已观察到的失败**、**合并冲突**与 **ClawSweeper 评审过期**。界面使用原创建模的墨痕、芦苇、舟、山和水，无外部图像依赖。
+**v0.3.0** · [GitHub Release](https://github.com/liu-657667/qwenpaw-chisu/releases/latest) · [AgentScope 插件广场](https://platform.agentscope.io/plugins/github-pr-inbox) · [验证记录](VALIDATION.txt)
 
-[GitHub ZIP · v0.2.2](https://github.com/liu-657667/qwenpaw-chisu/releases/tag/v0.2.2) · [AgentScope 插件广场 · v0.2.1](https://platform.agentscope.io/plugins/github-pr-inbox) · Apache-2.0
+![尺素在正式 QwenPaw 2.3.1 Console 中的真实公开 GitHub 查询结果](docs/qwenpaw-chisu-030-console.png)
 
-![尺素在 QwenPaw 2.3.1 Console 中读取公开 PR 的实测截图](docs/qwenpaw-chisu-021-console-en.webp)
+*2026-12-24 正式 Console 验证截图。真实公开数据，部分 PR 明细受到匿名 API 限流，页面明确标注待核实与冷却。*
 
-*QwenPaw 2.3.1 Console 实测，截图为公开 PR 的当时状态。*
+## 四页工作台
+
+| 模块 | 功能 |
+| --- | --- |
+| 收件箱 | 跨仓库公开 PR、未读变化，筛选 CI 失败、冲突、待审查和待处理 |
+| 仓库 | 公开 Fork 状态与上游比较，按需分页检索；本地仓库核验默认关闭 |
+| CI 诊断 | 查看当前提交的检查、工作流、作业和步骤状态；区分失败、等待人工操作、未核实 |
+| 周报 | 七日开发活动观察、历史快照、对照趋势和中英文导出 |
+
+未知状态不等于通过。部分刷新时保留历史状态及未读，限流时遵循 GitHub 返回的冷却时间。插件 ID 保持 `github-pr-inbox`，旧信匣入口与原有工具继续提供；新工作台可读取旧缓存并明确标注历史信息，缓存按宿主身份、工作区及账号隔离。
 
 ## 安装
 
-需要支持 Public Plugin SDK 1.2 的 QwenPaw。0.2.2 已在 QwenPaw 2.3.1 正式版 Console、Linux / Python 3.12 验证。从 GitHub Release 下载 ZIP，在运行中的 QwenPaw 插件管理中导入；插件广场仍提供 0.2.1。也可从源码安装：
+需要 QwenPaw **2.3.1**（manifest 声明 2.3.1–2.4.0，实际完整宿主已验证 2.3.1）、Public Plugin SDK 1.2 和宿主上的 **Node.js 22+**。无需 DSH、npm 依赖、GitHub Token 或模型配置。v0.3.0 未验证 2.4.0。
+
+下载 [Release ZIP](https://github.com/liu-657667/qwenpaw-chisu/releases/latest)，解压后安装其中的 `github-pr-inbox` 目录，不要直接把 ZIP 路径传给 CLI：
 
 ```sh
 qwenpaw plugin install "$PWD/github-pr-inbox"
 qwenpaw plugin info github-pr-inbox
-python -m qwenpaw.plugins.check ./github-pr-inbox --runtime
 qwenpaw app --host 127.0.0.1
 ```
 
-在带插件前端支持的 Console 中，插件声明「尺素」菜单和页面 `/github-pr-inbox/desk`。输入 GitHub 用户名，点「刷新」发起匿名查询；「上次结果」只读本地缓存；「标为已读」只改本地未读。点留白落墨，支持撤一笔和换纸。键盘可聚焦画布后按回车或空格落墨。插件也保留工具 `github_pr_inbox`，工具和页面使用宿主为各自入口提供的隔离存储，未读不互通。
+在 Console 中从「尺素」进入 `/github-pr-inbox/desk`，填写公开 GitHub 用户名并刷新。使用中/EN 切换语言。旧信匣位于独立入口，原有工具 `github_pr_inbox` 的数据仍由其各自宿主存储隔离。
 
-点页首的 **EN / 中文** 在两种界面之间切换。当前账号输入、分类、所选 PR、未读和画布不因换语言被清空；下次打开仍用上次选择。GitHub 原文标题、仓库名和链接不翻译。
+默认只读取 GitHub **公开** 数据，不读取 Token、不修改 PR/仓库、不自动刷新、不调用语言模型。匿名 API 额度有限，建议按需使用。插件不是自动代码审查 Agent，不对代码安全作出审查结论。通过宿主聊天调用旧工具时，聊天本身仍遵循宿主的模型配置。只有管理员显式配置匹配的宿主身份、工作区及允许目录，仓库页才提供本地只读核验，不执行 fetch/pull/push。
 
-只读取公开 GitHub 数据，不读 token、不写 GitHub、不定时刷新、不调用模型；如果通过聊天调用工具，聊天本身仍遵循宿主的模型配置。最多检查最近更新的 8 条开放 PR。覆盖不完整时明确标注；未知不等于通过，未出现不等于关闭。第一轮只建基线。
+## 验收
 
-## 三个可复现验收案例
+- 实际 v0.3.0 候选 ZIP 已在官方 QwenPaw 2.3.1 Console（Linux / Python 3.12 / Node 24）安装，四页工作台注册通过。
+- 实际界面手动刷新公开账号：HTTP 200，88 条 PR 搜索结果，搜索完整；详细核验受到匿名配额限制，6 条开放 PR 显示待核实。两次缓存写入；关闭页面再打开后账号、报告和冷却恢复，且没有第二次扫描。
+- 隔离的验收宿主关闭模型发现及遥测；浏览器只访问本地宿主，无关 PyPI 查询被拦截。没有请求模型或使用凭据。
+- 此前候选阶段已执行核心测试、SDK 验收及 1440/390 px 布局验证；完整宿主实时验收没有重复验证所有其他模块的真实 GitHub 请求。详见 [验证记录](VALIDATION.txt) 与 [真实验收摘要](docs/qwenpaw-chisu-030-console-result.json)。
 
-在隔离配置下运行 `python tests/probe.py`。使用真实 SDK PluginTestHost 和固定 GitHub HTTP 响应，不发 GitHub 请求或调用模型。
+## 许可证
 
-| 案例 | 输入与操作 | 预期 | 实际 |
-| --- | --- | --- | --- |
-| 1. 区分放行与失败 | 刷新合成账号；当前提交主 CI 为 action_required，附加工作流成功 | 主 CI 待放行，不误判失败或全绿；首次无未读 | 通过 |
-| 2. 当前提交和未读 | 主 CI 变为 failure，机器人评审对应旧 SHA；连续刷新两次 | 判断失败和评审过期，只有同一条未读 | 通过 |
-| 3. 限流、隔离与重开 | 建立未读后触发 429，再读缓存、切换账号/宿主身份/工作区、重开后标已读 | 旧记录不丢，隔离身份无旧缓存，重开仍未读，明确标记后归零 | 通过 |
+QwenPaw 适配部分为 Apache-2.0；复用的 DSH [Silkletter v1.0.0](https://github.com/liu-657667/dsh-github-pr-report/tree/v1.0.0) 工作台及核心代码为 MIT（原许可证随包分发）。
 
-## 验证范围
+## English
 
-- **0.2.2**：最终 ZIP 导入 QwenPaw 2.3.1，正式 Console 真实匿名刷新返回 5 条公开 PR，3 条明细核实、2 条因限流待核实但仍留在列表。中英文切换保留选中 PR，重开保留语言。部分刷新和合并目标变更均有确定性回归。
-- QwenPaw 2.3.1 正式版：安装 0.2.1 并从正式 Console 工具栏打开；真实匿名 GitHub 刷新取得当次搜索的 5/5 条明细。现场检查切换语言保留选中 PR 与未读、不重复请求；390px 检查和重载后语言保留。
-- 早期验证：QwenPaw CLI 安装/查看信息、SDK 工具和 HTTP 路由验证通过。
-- 真实 QwenPaw 后端向公开 GitHub 查询：当次搜索返回 5 条，取得 3 条 PR 明细；另有请求未完整核实，结果明确标注部分覆盖。
-- Chromium 1440 / 390 宽度使用打包的前端代码、测试菜单和真实 QwenPaw 后端：菜单注册渲染、按需取缓存、PR 详情、点墨/撤销/换纸通过。
-- 从源码干净构建完整 Console 后，展开侧栏工具区，点击「尺素」进入插件；缓存接口、点墨、撤销、换纸、390px 布局均实测通过。该次预发布验证没有经插件市场安装。
+Silkletter is a read-only GitHub development workbench for QwenPaw. Its four views are the PR inbox, repository/fork inspection, CI diagnostics, and weekly activity reports. It uses public anonymous GitHub reads only, on demand. It never reads GitHub credentials, writes to GitHub, reruns checks or calls a language model. Local repository inspection is disabled unless explicitly configured by the host administrator.
 
-## 比赛演示顺序
+Install the extracted `github-pr-inbox` directory with `qwenpaw plugin install "$PWD/github-pr-inbox"`. SDK 1.2 and Node.js 22+ are required; the real-host test used QwenPaw 2.3.1, Python 3.12 and Node 24. Switch between Chinese and English from the workbench.
 
-1. 从宿主菜单打开「尺素」，展示宣纸、信匣和来信；在留白处点墨，撤回不影响 PR 状态。
-2. 用公开账号刷新，点开一封来信，对照当前提交与对应的 CI 或机器人记录。若 GitHub 限流或没有合适的公开状态，改用上面的固定案例，明确说明是测试数据。
-3. 展示同一条变化不会叠加未读；重开仍可从缓存读取，标已读不修改 GitHub。
-
-
-## English quick start
-
-Install the extracted `github-pr-inbox` directory with `qwenpaw plugin install "$PWD/github-pr-inbox"`. Open **尺素** in the Console tools menu. The **EN / 中文** button changes the full inbox UI and remembers your preference without reloading GitHub data or deselecting a PR. Original GitHub titles and repository names are left intact. Use **Refresh** for public read-only results, **Cached scan** for the last saved results, and **Mark all read** to clear local unread notices only.
-
-The 0.2.1 language change was checked in Chromium at 1440 px and 390 px with mock responses via the shipped frontend entry. The shipped 0.2.1 code was also installed and checked in the official QwenPaw 2.3.1 Console with an actual public GitHub refresh (5 of 5 results); the earlier test results remain in VALIDATION.txt.
+The v0.3.0 package was installed in the official Console. A manually triggered public GitHub refresh returned HTTP 200 with 88 observed PRs; the public search completed, while 6 open PRs remained unverified due to the anonymous rate limit. The saved report, account, and cooldown survived closing and reopening the page without a second scan. This result does not establish that every detail or module was verified in a live request.

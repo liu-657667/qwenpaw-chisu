@@ -1,7 +1,7 @@
 {
   "id": "github-pr-inbox",
-  "name": "尺素 · GitHub PR 收件箱",
-  "version": "0.2.2",
+  "name": "尺素 · Silkletter GitHub 开发助手",
+  "version": "0.3.0",
   "entry": {
     "backend": "main.py",
     "frontend": "web/index.js"
@@ -15,7 +15,7 @@
     ]
   },
   "author": "liu-657667",
-  "description": "Read-only public GitHub PR inbox with an ink-on-paper workspace.",
+  "description": "Read-only public GitHub workbench with PR inbox, repository status, CI diagnostics and weekly reports. Node.js 22+ required for the workbench.",
   "min_version": "2.3.1",
   "max_version": "2.4.0",
   "qwenpaw_version": {
